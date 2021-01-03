@@ -308,6 +308,10 @@ static int intel_pcie_host_setup(struct intel_pcie *pcie)
 	if (ret)
 		goto phy_err;
 
+	ret = phy_power_on(pcie->phy);
+	if (ret)
+		goto phy_power_on_err;
+
 	intel_pcie_ltssm_disable(pcie);
 	intel_pcie_link_setup(pcie);
 	intel_pcie_init_n_fts(pci);
@@ -332,6 +336,8 @@ static int intel_pcie_host_setup(struct intel_pcie *pcie)
 	return 0;
 
 err:
+	phy_power_off(pcie->phy);
+phy_power_on_err:
 	phy_exit(pcie->phy);
 phy_err:
 	clk_disable_unprepare(pcie->core_clk);
@@ -347,6 +353,7 @@ static void __intel_pcie_remove(struct intel_pcie *pcie)
 	intel_pcie_turn_off(pcie);
 	clk_disable_unprepare(pcie->core_clk);
 	intel_pcie_core_rst_assert(pcie);
+	phy_power_off(pcie->phy);
 	phy_exit(pcie->phy);
 }
 
@@ -369,6 +376,7 @@ static int intel_pcie_suspend_noirq(struct device *dev)
 	if (ret)
 		return ret;
 
+	phy_power_off(pcie->phy);
 	phy_exit(pcie->phy);
 	clk_disable_unprepare(pcie->core_clk);
 	return ret;
