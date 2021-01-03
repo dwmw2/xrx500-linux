@@ -73,6 +73,10 @@
 
 #define RESET_INTERVAL_MS		100
 
+struct intel_pcie_soc {
+	const struct dw_pcie_ops		dw_pcie_ops;
+};
+
 struct intel_pcie {
 	struct dw_pcie		pci;
 	void __iomem		*app_base;
@@ -384,11 +388,13 @@ static int intel_pcie_rc_init(struct dw_pcie_rp *pp)
 	return intel_pcie_host_setup(pcie);
 }
 
-static const struct dw_pcie_ops intel_pcie_ops = {
-};
-
 static const struct dw_pcie_host_ops intel_pcie_dw_ops = {
 	.init = intel_pcie_rc_init,
+};
+
+static const struct intel_pcie_soc pcie_data = {
+	.dw_pcie_ops		= {
+	},
 };
 
 static int intel_pcie_probe(struct platform_device *pdev)
@@ -417,7 +423,11 @@ static int intel_pcie_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
-	pci->ops = &intel_pcie_ops;
+	data = device_get_match_data(dev);
+	if (!data)
+		return -ENODEV;
+
+	pci->ops = &data->dw_pcie_ops;
 	pp->ops = &intel_pcie_dw_ops;
 
 	ret = dw_pcie_host_init(pp);
