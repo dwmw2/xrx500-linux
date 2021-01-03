@@ -83,7 +83,7 @@ struct intel_pcie {
 	void __iomem		*app_base;
 	struct gpio_desc	*reset_gpio;
 	u32			rst_intrvl;
-	struct clk		*core_clk;
+	struct clk_bulk_data	clks[3];
 	struct reset_control	*core_rst;
 	struct phy		*phy;
 };
@@ -212,13 +212,19 @@ static int intel_pcie_get_resources(struct platform_device *pdev)
 	struct device *dev = pci->dev;
 	int ret;
 
-	pcie->core_clk = devm_clk_get(dev, NULL);
-	if (IS_ERR(pcie->core_clk)) {
-		ret = PTR_ERR(pcie->core_clk);
-		if (ret != -EPROBE_DEFER)
-			dev_err(dev, "Failed to get clks: %d\n", ret);
+	pcie->clks[0].id = NULL;
+	pcie->clks[1].id = "pcie_bus";
+	pcie->clks[2].id = "ahb";
+	ret = devm_clk_bulk_get_optional(dev, ARRAY_SIZE(pcie->clks),
+					 pcie->clks);
+	if (ret) {
+		dev_err_probe(dev, ret, "Failed to fetch the clocks: %d\n",
+			      ret);
 		return ret;
 	}
+
+	if (!pcie->clks[0].clk)
+		return dev_err_probe(dev, -EINVAL, "Missing the pcie clock\n");
 
 	pcie->core_rst = devm_reset_control_get(dev, NULL);
 	if (IS_ERR(pcie->core_rst)) {
@@ -291,22 +297,22 @@ static int intel_pcie_host_setup(struct intel_pcie *pcie)
 	int ret;
 	struct dw_pcie *pci = &pcie->pci;
 
+	ret = clk_bulk_prepare_enable(ARRAY_SIZE(pcie->clks), pcie->clks);
+	if (ret) {
+		dev_err(pcie->pci.dev, "Failed to enable the clocks: %d\n",
+			ret);
+		return ret;
+	}
+
 	intel_pcie_core_rst_assert(pcie);
 	intel_pcie_device_rst_assert(pcie);
 	intel_pcie_core_rst_deassert(pcie);
-
-	/* Controller clock must be provided earlier than PHY */
-	ret = clk_prepare_enable(pcie->core_clk);
-	if (ret) {
-		dev_err(pcie->pci.dev, "Core clock enable failed: %d\n", ret);
-		goto clk_err;
-	}
 
 	pci->atu_base = pci->dbi_base + 0xC0000;
 
 	ret = phy_init(pcie->phy);
 	if (ret)
-		goto phy_err;
+		goto phy_init_err;
 
 	ret = phy_power_on(pcie->phy);
 	if (ret)
@@ -339,9 +345,8 @@ err:
 	phy_power_off(pcie->phy);
 phy_power_on_err:
 	phy_exit(pcie->phy);
-phy_err:
-	clk_disable_unprepare(pcie->core_clk);
-clk_err:
+phy_init_err:
+	clk_bulk_disable_unprepare(ARRAY_SIZE(pcie->clks), pcie->clks);
 	intel_pcie_core_rst_assert(pcie);
 
 	return ret;
@@ -351,10 +356,10 @@ static void __intel_pcie_remove(struct intel_pcie *pcie)
 {
 	intel_pcie_core_irq_disable(pcie);
 	intel_pcie_turn_off(pcie);
-	clk_disable_unprepare(pcie->core_clk);
 	intel_pcie_core_rst_assert(pcie);
 	phy_power_off(pcie->phy);
 	phy_exit(pcie->phy);
+	clk_bulk_disable_unprepare(ARRAY_SIZE(pcie->clks), pcie->clks);
 }
 
 static void intel_pcie_remove(struct platform_device *pdev)
@@ -378,7 +383,7 @@ static int intel_pcie_suspend_noirq(struct device *dev)
 
 	phy_power_off(pcie->phy);
 	phy_exit(pcie->phy);
-	clk_disable_unprepare(pcie->core_clk);
+	clk_bulk_disable_unprepare(ARRAY_SIZE(pcie->clks), pcie->clks);
 	return ret;
 }
 
