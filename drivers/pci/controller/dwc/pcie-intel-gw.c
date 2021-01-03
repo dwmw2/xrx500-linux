@@ -75,6 +75,7 @@
 
 struct intel_pcie_soc {
 	const struct dw_pcie_ops		dw_pcie_ops;
+	const struct dw_pcie_host_ops		dw_pcie_host_ops;
 };
 
 struct intel_pcie {
@@ -388,12 +389,12 @@ static int intel_pcie_rc_init(struct dw_pcie_rp *pp)
 	return intel_pcie_host_setup(pcie);
 }
 
-static const struct dw_pcie_host_ops intel_pcie_dw_ops = {
-	.init = intel_pcie_rc_init,
-};
 
 static const struct intel_pcie_soc pcie_data = {
 	.dw_pcie_ops		= {
+	},
+	.dw_pcie_host_ops	= {
+		.init = intel_pcie_rc_init,
 	},
 };
 
@@ -428,7 +429,7 @@ static int intel_pcie_probe(struct platform_device *pdev)
 		return -ENODEV;
 
 	pci->ops = &data->dw_pcie_ops;
-	pp->ops = &intel_pcie_dw_ops;
+	pp->ops = &data->dw_pcie_host_ops;
 
 	ret = dw_pcie_host_init(pp);
 	if (ret) {
