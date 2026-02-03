@@ -615,6 +615,8 @@ static int xrx200_probe(struct platform_device *pdev)
 	}
 
 	err = of_get_ethdev_address(np, net_dev);
+	if (err == -EPROBE_DEFER)
+		return err;
 	if (err)
 		eth_hw_addr_random(net_dev);
 
