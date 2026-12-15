@@ -567,6 +567,16 @@ config IMX_MU_MSI
 
 	  If unsure, say N
 
+config INTEL_XRX500_MSI_PIC
+	bool "Intel/Lantiq xRX PCIe MSI PIC"
+	depends on PCI_MSI
+	depends on SOC_TYPE_XWAY || INTEL_MIPS || COMPILE_TEST
+	select IRQ_DOMAIN_HIERARCHY
+	help
+	  Provide a driver for the MSI programmable interrupt controllers
+	  paired with the PCIe root complexes on Lantiq xRX200/xRX300 and
+	  Intel xRX500 (GRX350/GRX550) SoCs.
+
 config LS1X_IRQ
 	bool "Loongson-1 Interrupt Controller"
 	depends on MACH_LOONGSON32
