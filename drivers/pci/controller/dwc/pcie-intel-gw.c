@@ -500,7 +500,7 @@ static void intel_pcie_turn_off(struct intel_pcie *pcie)
 
 static int intel_pcie_host_setup(struct intel_pcie *pcie)
 {
-	int ret;
+	int ret, i;
 	struct dw_pcie *pci = &pcie->pci;
 
 	/*
@@ -541,10 +541,22 @@ static int intel_pcie_host_setup(struct intel_pcie *pcie)
 
 	dw_pcie_upconfig_setup(pci);
 
-	intel_pcie_device_rst_deassert(pcie);
-	intel_pcie_ltssm_enable(pcie);
+	/*
+	 * On the VR9 a cold boot can leave the first training attempt
+	 * stuck in Polling.Compliance. A PERST# cycle recovers it.
+	 */
+	for (i = 0; ; i++) {
+		intel_pcie_device_rst_deassert(pcie);
+		intel_pcie_ltssm_enable(pcie);
 
-	ret = dw_pcie_wait_for_link(pci);
+		ret = dw_pcie_wait_for_link(pci);
+		if (!ret || i == 2)
+			break;
+
+		dev_info(pci->dev, "link training failed, cycling PERST#\n");
+		intel_pcie_ltssm_disable(pcie);
+		intel_pcie_device_rst_assert(pcie);
+	}
 	if (ret)
 		goto err;
 
