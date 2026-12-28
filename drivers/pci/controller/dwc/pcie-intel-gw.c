@@ -544,13 +544,15 @@ static int intel_pcie_host_setup(struct intel_pcie *pcie)
 	/*
 	 * On the VR9 a cold boot can leave the first training attempt
 	 * stuck in Polling.Compliance. A PERST# cycle recovers it.
+	 * It does not help a port that has no device, which is what
+	 * -ENODEV reports.
 	 */
 	for (i = 0; ; i++) {
 		intel_pcie_device_rst_deassert(pcie);
 		intel_pcie_ltssm_enable(pcie);
 
 		ret = dw_pcie_wait_for_link(pci);
-		if (!ret || i == 2)
+		if (!ret || ret == -ENODEV || i == 2)
 			break;
 
 		dev_info(pci->dev, "link training failed, cycling PERST#\n");
