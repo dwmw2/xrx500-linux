@@ -306,6 +306,14 @@ static void lantiq_pci_startup(struct lantiq_pci *lantiq_pci)
 	__raw_writel(__raw_readl(lantiq_pci->ctrl_base + PCI_CR_PCI_EOI) | 3,
 		    lantiq_pci->ctrl_base + PCI_CR_PCI_EOI);
 
+	/*
+	 * The bridge never presents a little-endian window: clearing the
+	 * swap bit in PCI_CR_PCI_EOI yields word-invariant big-endian
+	 * instead.  readw/readl and writew/writel undo the swap for the
+	 * memory window; see asm/mach-lantiq/mangle-port.h.
+	 */
+	ltq_pci_swapped_window = true;
+
 	temp_buffer = __raw_readl(lantiq_pci->ctrl_base + PCI_CR_BAR12MASK);
 	temp_buffer |= PCI_CR_BAR12MASK_BAR_DECODING_EN;
 	__raw_writel(temp_buffer, lantiq_pci->ctrl_base + PCI_CR_BAR12MASK);
