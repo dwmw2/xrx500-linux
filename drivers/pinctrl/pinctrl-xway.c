@@ -1090,7 +1090,7 @@ static const struct ltq_pmx_func xrx300_funcs[] = {
 static u32 xway_pinmux_getbit(struct ltq_pinmux_info *info, u8 reg,
 			      u8 port_pin)
 {
-	return ioread32be(info->membase[0] + reg) & BIT(port_pin);
+	return __raw_readl(info->membase[0] + reg) & BIT(port_pin);
 }
 
 static void xway_pinmux_setbit(struct ltq_pinmux_info *info, u8 reg,
@@ -1098,9 +1098,9 @@ static void xway_pinmux_setbit(struct ltq_pinmux_info *info, u8 reg,
 {
 	u32 val;
 
-	val = ioread32be(info->membase[0] + reg);
+	val = __raw_readl(info->membase[0] + reg);
 	val |= BIT(port_pin);
-	iowrite32be(val, info->membase[0] + reg);
+	__raw_writel(val, info->membase[0] + reg);
 }
 
 static void xway_pinmux_clearbit(struct ltq_pinmux_info *info, u8 reg,
@@ -1108,9 +1108,9 @@ static void xway_pinmux_clearbit(struct ltq_pinmux_info *info, u8 reg,
 {
 	u32 val;
 
-	val = ioread32be(info->membase[0] + reg);
+	val = __raw_readl(info->membase[0] + reg);
 	val &= ~BIT(port_pin);
-	iowrite32be(val, info->membase[0] + reg);
+	__raw_writel(val, info->membase[0] + reg);
 }
 
 /* ---------  pinconf related code --------- */
