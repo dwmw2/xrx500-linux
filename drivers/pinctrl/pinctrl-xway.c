@@ -1540,7 +1540,7 @@ static int pinmux_xway_gpio_irqchip_init(struct platform_device *pdev)
 	of_node_put(parent_irq_node);
 
 	if (!parent_irq_domain)
-		return dev_err_probe(&pdev->dev, -ENODEV,
+		return dev_err_probe(&pdev->dev, -EPROBE_DEFER,
 				     "No parent IRQ domain found\n");
 
 	xway_chip.irq.fwnode = of_node_to_fwnode(pdev->dev.of_node);
