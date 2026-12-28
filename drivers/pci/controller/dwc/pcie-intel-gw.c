@@ -534,7 +534,7 @@ static bool lantiq_pcie_link_up(struct dw_pcie *pci)
 static u32 lantiq_pcie_read_dbi(struct dw_pcie *pci, void __iomem *base,
 				u32 reg, size_t size)
 {
-	u32 val = ioread32be(base + ALIGN_DOWN(reg, 4));
+	u32 val = __raw_readl(base + ALIGN_DOWN(reg, 4));
 
 	if (!IS_ALIGNED(reg, 4) || size != 4) {
 		val >>= (BITS_PER_BYTE * (reg & 0x3));
@@ -551,14 +551,14 @@ static void lantiq_pcie_write_dbi(struct dw_pcie *pci, void __iomem *base,
 
 	if (!IS_ALIGNED(reg, 4) || size != 4) {
 		u32 shift = (BITS_PER_BYTE * (reg & 0x3));
-		tmp = ioread32be(base + ALIGN_DOWN(reg, 4));
+		tmp = __raw_readl(base + ALIGN_DOWN(reg, 4));
 		tmp &= ~((BIT_ULL(BITS_PER_BYTE * size) - 1) << shift);
 		tmp |= val << shift;
 	} else {
 		tmp = val;
 	}
 
-	iowrite32be(tmp, base + ALIGN_DOWN(reg, 4));
+	__raw_writel(tmp, base + ALIGN_DOWN(reg, 4));
 }
 
 static const struct intel_pcie_soc pcie_data = {
