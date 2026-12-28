@@ -649,6 +649,21 @@ static int intel_pcie_host_setup(struct intel_pcie *pcie)
 	/* Enable integrated interrupts */
 	regmap_update_bits(pcie->app_regmap, PCIE_APP_IRNEN, pcie->irn_mask,
 			   pcie->irn_mask);
+	/*
+	 * A port whose MSIs are terminated by an external PIC (an
+	 * "msi-parent" reference) must not use its own MSI capability:
+	 * every PIC vector shares one message address, and once portdrv
+	 * arms the root port's capability with it, the core consumes the
+	 * endpoints' message writes instead of forwarding them to the AHB
+	 * where the PIC snoops. Hide the capability so the port services
+	 * stay on INTx. This is repeated here rather than done once at
+	 * probe because a core reset restores the capability list.
+	 */
+	if (device_property_present(pci->dev, "msi-parent")) {
+		dw_pcie_remove_capability(pci, PCI_CAP_ID_MSI);
+		dw_pcie_remove_capability(pci, PCI_CAP_ID_MSIX);
+	}
+
 
 	return 0;
 
