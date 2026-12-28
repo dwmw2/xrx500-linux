@@ -19,6 +19,7 @@
 #include <linux/platform_device.h>
 #include <linux/property.h>
 #include <linux/reset.h>
+#include <linux/swab.h>
 
 #include <lantiq_soc.h>
 
@@ -118,15 +119,15 @@ static void lantiq_pci_clear_master_abort(struct pci_bus *bus)
 	void __iomem *target;
 	u32 tmp;
 
-	tmp = readl(lantiq_pci_map_bus_internal(bus, PCI_DEVFN(0x0, 0x0),
-					     PCI_COMMAND));
+	tmp = swab32(__raw_readl(lantiq_pci_map_bus_internal(bus,
+					PCI_DEVFN(0x0, 0x0), PCI_COMMAND)));
 
 	target = lantiq_pci_map_bus_internal(bus,
 					  PCI_DEVFN(LTQ_PCI_SLOT_SOC, 0x0),
 					  PCI_COMMAND);
 
 	/* the SoC itself uses big endian byte-order */
-	iowrite32be(tmp, target);
+	__raw_writel(tmp, target);
 }
 
 static void __iomem *lantiq_pci_map_bus(struct pci_bus *bus, unsigned int devfn,
@@ -152,7 +153,12 @@ static int lantiq_pci_read_config(struct pci_bus *bus, unsigned int devfn,
 			       int where, int size, u32 *val)
 {
 	unsigned long flags;
-	int ret;
+	void __iomem *addr;
+	u32 data;
+
+	addr = lantiq_pci_map_bus(bus, devfn, where);
+	if (!addr)
+		return PCIBIOS_DEVICE_NOT_FOUND;
 
 	/*
 	 * Config space accesses share the external bus with the EBU
@@ -162,30 +168,62 @@ static int lantiq_pci_read_config(struct pci_bus *bus, unsigned int devfn,
 	 */
 	spin_lock_irqsave(&ebu_lock, flags);
 
-	ret = pci_generic_config_read32(bus, devfn, where, size, val);
-	if (ret == PCIBIOS_SUCCESSFUL)
-		lantiq_pci_clear_master_abort(bus);
+	/* The config space data path is little-endian on the wire. */
+	data = swab32(__raw_readl(addr));
+
+	lantiq_pci_clear_master_abort(bus);
 
 	spin_unlock_irqrestore(&ebu_lock, flags);
 
-	return ret;
+	if (data == 0xffffffff)
+		return PCIBIOS_DEVICE_NOT_FOUND;
+
+	if (size == 1)
+		*val = (data >> ((where & 3) << 3)) & 0xff;
+	else if (size == 2)
+		*val = (data >> ((where & 3) << 3)) & 0xffff;
+	else
+		*val = data;
+
+	return PCIBIOS_SUCCESSFUL;
 }
 
 static int lantiq_pci_write_config(struct pci_bus *bus, unsigned int devfn,
 				int where, int size, u32 val)
 {
 	unsigned long flags;
+	void __iomem *addr;
+	u32 data;
 	int ret;
+
+	if (size != 4) {
+		ret = lantiq_pci_read_config(bus, devfn, where, 4, &data);
+		if (ret)
+			return ret;
+
+		if (size == 1)
+			data = (data & ~(0xff << ((where & 3) << 3))) |
+				(val << ((where & 3) << 3));
+		else if (size == 2)
+			data = (data & ~(0xffff << ((where & 3) << 3))) |
+				(val << ((where & 3) << 3));
+	} else {
+		data = val;
+	}
+
+	addr = lantiq_pci_map_bus(bus, devfn, where);
+	if (!addr)
+		return PCIBIOS_DEVICE_NOT_FOUND;
 
 	spin_lock_irqsave(&ebu_lock, flags);
 
-	ret = pci_generic_config_write32(bus, devfn, where, size, val);
-	if (ret == PCIBIOS_SUCCESSFUL)
-		lantiq_pci_clear_master_abort(bus);
+	__raw_writel(swab32(data), addr);
+
+	lantiq_pci_clear_master_abort(bus);
 
 	spin_unlock_irqrestore(&ebu_lock, flags);
 
-	return ret;
+	return PCIBIOS_SUCCESSFUL;
 }
 
 static struct pci_ops lantiq_pci_ops = {
@@ -212,25 +250,25 @@ static void lantiq_pci_startup(struct lantiq_pci *lantiq_pci)
 	/* enable auto-switching between PCI and EBU */
 	temp_buffer = PCI_CR_CLK_CTRL_EBU_PCI_SWITCH_EN;
 	temp_buffer |= PCI_CR_CLK_CTRL_FPI_NORMAL_ACK;
-	iowrite32be(temp_buffer, lantiq_pci->ctrl_base + PCI_CR_CLK_CTRL);
+	__raw_writel(temp_buffer, lantiq_pci->ctrl_base + PCI_CR_CLK_CTRL);
 
 	/*
 	 * inform the hardware that configuration is not done (yet).
 	 * PCI access has to be retried.
 	 */
-	temp_buffer = ioread32be(lantiq_pci->ctrl_base + PCI_CR_PCI_MOD);
+	temp_buffer = __raw_readl(lantiq_pci->ctrl_base + PCI_CR_PCI_MOD);
 	temp_buffer &= ~PCI_CR_PCI_MOD_CONFIG_OK;
-	iowrite32be(temp_buffer, lantiq_pci->ctrl_base + PCI_CR_PCI_MOD);
+	__raw_writel(temp_buffer, lantiq_pci->ctrl_base + PCI_CR_PCI_MOD);
 
 	/* BUS Master/IO/MEM access */
-	temp_buffer = ioread32be(lantiq_pci->config_base + PCI_COMMAND);
+	temp_buffer = __raw_readl(lantiq_pci->config_base + PCI_COMMAND);
 	temp_buffer |= PCI_COMMAND_IO;
 	temp_buffer |= PCI_COMMAND_MEMORY;
 	temp_buffer |= PCI_COMMAND_MASTER;
-	iowrite32be(temp_buffer, lantiq_pci->config_base + PCI_COMMAND);
+	__raw_writel(temp_buffer, lantiq_pci->config_base + PCI_COMMAND);
 
 	/* enable external 2 PCI masters */
-	temp_buffer = ioread32be(lantiq_pci->ctrl_base + PCI_CR_PC_ARB);
+	temp_buffer = __raw_readl(lantiq_pci->ctrl_base + PCI_CR_PC_ARB);
 	/* setup the request mask */
 	temp_buffer &= ~((lantiq_pci->req_mask & 0xf) << 16);
 	/* enable internal arbiter */
@@ -243,46 +281,46 @@ static void lantiq_pci_startup(struct lantiq_pci *lantiq_pci)
 
 	/* enable all external masters request */
 	temp_buffer &= (~(3 << PCI_MASTER2_REQ_MASK_2BITS));
-	iowrite32be(temp_buffer, lantiq_pci->ctrl_base + PCI_CR_PC_ARB);
+	__raw_writel(temp_buffer, lantiq_pci->ctrl_base + PCI_CR_PC_ARB);
 
 	/* setup BAR memory regions */
-	iowrite32be(0x18000000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP0);
-	iowrite32be(0x18400000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP1);
-	iowrite32be(0x18800000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP2);
-	iowrite32be(0x18c00000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP3);
-	iowrite32be(0x19000000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP4);
-	iowrite32be(0x19400000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP5);
-	iowrite32be(0x19800000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP6);
-	iowrite32be(0x19c00000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP7);
+	__raw_writel(0x18000000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP0);
+	__raw_writel(0x18400000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP1);
+	__raw_writel(0x18800000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP2);
+	__raw_writel(0x18c00000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP3);
+	__raw_writel(0x19000000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP4);
+	__raw_writel(0x19400000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP5);
+	__raw_writel(0x19800000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP6);
+	__raw_writel(0x19c00000, lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP7);
 
-	iowrite32be(0x1ae00000,
+	__raw_writel(0x1ae00000,
 		    lantiq_pci->ctrl_base + PCI_CR_FPI_ADDR_MAP11_HIGH);
 
-	iowrite32be(ltq_calc_bar11mask(),
+	__raw_writel(ltq_calc_bar11mask(),
 		    lantiq_pci->ctrl_base + PCI_CR_BAR11MASK);
 
-	iowrite32be(0, lantiq_pci->ctrl_base + PCI_CR_PCI_ADDR_MAP11);
-	iowrite32be(0, lantiq_pci->ctrl_base + PCI_CS_BASE_ADDR1);
+	__raw_writel(0, lantiq_pci->ctrl_base + PCI_CR_PCI_ADDR_MAP11);
+	__raw_writel(0, lantiq_pci->ctrl_base + PCI_CS_BASE_ADDR1);
 
 	/* both TX and RX endian swap are enabled */
-	iowrite32be(ioread32be(lantiq_pci->ctrl_base + PCI_CR_PCI_EOI) | 3,
+	__raw_writel(__raw_readl(lantiq_pci->ctrl_base + PCI_CR_PCI_EOI) | 3,
 		    lantiq_pci->ctrl_base + PCI_CR_PCI_EOI);
 
-	temp_buffer = ioread32be(lantiq_pci->ctrl_base + PCI_CR_BAR12MASK);
+	temp_buffer = __raw_readl(lantiq_pci->ctrl_base + PCI_CR_BAR12MASK);
 	temp_buffer |= PCI_CR_BAR12MASK_BAR_DECODING_EN;
-	iowrite32be(temp_buffer, lantiq_pci->ctrl_base + PCI_CR_BAR12MASK);
+	__raw_writel(temp_buffer, lantiq_pci->ctrl_base + PCI_CR_BAR12MASK);
 
-	temp_buffer = ioread32be(lantiq_pci->ctrl_base + PCI_CR_BAR13MASK);
+	temp_buffer = __raw_readl(lantiq_pci->ctrl_base + PCI_CR_BAR13MASK);
 	temp_buffer |= PCI_CR_BAR13MASK_BAR_DECODING_EN;
-	iowrite32be(temp_buffer, lantiq_pci->ctrl_base + PCI_CR_BAR13MASK);
+	__raw_writel(temp_buffer, lantiq_pci->ctrl_base + PCI_CR_BAR13MASK);
 
 	/* use 8 dw burst length */
-	iowrite32be(0x303, lantiq_pci->ctrl_base + PCI_CR_FPI_BURST_LENGTH);
+	__raw_writel(0x303, lantiq_pci->ctrl_base + PCI_CR_FPI_BURST_LENGTH);
 
 	/* let the hardware know that we're done with the configuration */
-	temp_buffer = ioread32be(lantiq_pci->ctrl_base + PCI_CR_PCI_MOD);
+	temp_buffer = __raw_readl(lantiq_pci->ctrl_base + PCI_CR_PCI_MOD);
 	temp_buffer |= PCI_CR_PCI_MOD_CONFIG_OK;
-	iowrite32be(temp_buffer, lantiq_pci->ctrl_base + PCI_CR_PCI_MOD);
+	__raw_writel(temp_buffer, lantiq_pci->ctrl_base + PCI_CR_PCI_MOD);
 
 	/* take the PCI bus out of reset */
 	gpiod_set_value_cansleep(lantiq_pci->reset_gpiod, 0);
