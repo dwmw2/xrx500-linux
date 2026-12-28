@@ -148,10 +148,64 @@ static int ltq_icu_irq_retrigger(struct irq_data *d)
 	raw_spin_lock_irqsave(&priv->lock, flags);
 	temp = __raw_readl(priv->base[vpe] + LTQ_ICU_IRSR);
 	temp |= LTQ_ICU_HWIRQ_TO_BITMASK(d->hwirq);
-	__raw_writel(temp, priv->base[vpe] + LTQ_ICU_ISR);
+	__raw_writel(temp, priv->base[vpe] + LTQ_ICU_IRSR);
 	raw_spin_unlock_irqrestore(&priv->lock, flags);
 
 	return irq_chip_retrigger_hierarchy(d);
+}
+
+static int ltq_icu_irq_set_irqchip_state(struct irq_data *d,
+					 enum irqchip_irq_state which,
+					 bool state)
+{
+	struct ltq_icu_priv *priv = irq_data_get_irq_chip_data(d);
+	unsigned long flags;
+	unsigned int vpe;
+	u32 temp;
+
+	if (which != IRQCHIP_STATE_PENDING)
+		return -EINVAL;
+
+	raw_spin_lock_irqsave(&priv->lock, flags);
+	if (state) {
+		vpe = cpumask_first_and(irq_data_get_affinity_mask(d),
+					cpu_online_mask);
+		if (unlikely(vpe >= nr_cpu_ids))
+			vpe = smp_processor_id();
+		temp = __raw_readl(priv->base[vpe] + LTQ_ICU_IRSR);
+		temp |= LTQ_ICU_HWIRQ_TO_BITMASK(d->hwirq);
+		__raw_writel(temp, priv->base[vpe] + LTQ_ICU_IRSR);
+	} else {
+		for_each_present_cpu(vpe) {
+			__raw_writel(LTQ_ICU_HWIRQ_TO_BITMASK(d->hwirq),
+				     priv->base[vpe] + LTQ_ICU_ISR);
+		}
+	}
+	raw_spin_unlock_irqrestore(&priv->lock, flags);
+
+	return 0;
+}
+
+static int ltq_icu_irq_get_irqchip_state(struct irq_data *d,
+					 enum irqchip_irq_state which,
+					 bool *state)
+{
+	struct ltq_icu_priv *priv = irq_data_get_irq_chip_data(d);
+	unsigned long flags;
+	unsigned int vpe;
+	u32 pending = 0;
+
+	if (which != IRQCHIP_STATE_PENDING)
+		return -EINVAL;
+
+	raw_spin_lock_irqsave(&priv->lock, flags);
+	for_each_present_cpu(vpe)
+		pending |= __raw_readl(priv->base[vpe] + LTQ_ICU_ISR);
+	raw_spin_unlock_irqrestore(&priv->lock, flags);
+
+	*state = !!(pending & LTQ_ICU_HWIRQ_TO_BITMASK(d->hwirq));
+
+	return 0;
 }
 
 static struct irq_chip ltq_icu_irq_chip = {
@@ -161,6 +215,8 @@ static struct irq_chip ltq_icu_irq_chip = {
 	.irq_unmask = ltq_icu_irq_unmask,
 	.irq_set_affinity = ltq_icu_irq_set_affinity,
 	.irq_retrigger = ltq_icu_irq_retrigger,
+	.irq_set_irqchip_state = ltq_icu_irq_set_irqchip_state,
+	.irq_get_irqchip_state = ltq_icu_irq_get_irqchip_state,
 };
 
 static void ltq_icu_irq_handler(struct irq_desc *desc)
