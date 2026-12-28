@@ -57,13 +57,13 @@ static void ltq_icu_irq_set_masked(struct irq_data *d, unsigned int vpe,
 	struct ltq_icu_priv *priv = irq_data_get_irq_chip_data(d);
 	u32 temp;
 
-	temp = ioread32be(priv->base[vpe] + LTQ_ICU_IER);
+	temp = __raw_readl(priv->base[vpe] + LTQ_ICU_IER);
 	if (masked)
 		temp &= ~LTQ_ICU_HWIRQ_TO_BITMASK(d->hwirq);
 	else
 		temp |= LTQ_ICU_HWIRQ_TO_BITMASK(d->hwirq);
 
-	iowrite32be(temp, priv->base[vpe] + LTQ_ICU_IER);
+	__raw_writel(temp, priv->base[vpe] + LTQ_ICU_IER);
 }
 
 static void ltq_icu_irq_ack(struct irq_data *d)
@@ -74,7 +74,7 @@ static void ltq_icu_irq_ack(struct irq_data *d)
 
 	raw_spin_lock_irqsave(&priv->lock, flags);
 	for_each_present_cpu(vpe) {
-		iowrite32be(LTQ_ICU_HWIRQ_TO_BITMASK(d->hwirq),
+		__raw_writel(LTQ_ICU_HWIRQ_TO_BITMASK(d->hwirq),
 			    priv->base[vpe] + LTQ_ICU_ISR);
 	}
 	raw_spin_unlock_irqrestore(&priv->lock, flags);
@@ -146,9 +146,9 @@ static int ltq_icu_irq_retrigger(struct irq_data *d)
 				cpu_online_mask);
 
 	raw_spin_lock_irqsave(&priv->lock, flags);
-	temp = ioread32be(priv->base[vpe] + LTQ_ICU_IRSR);
+	temp = __raw_readl(priv->base[vpe] + LTQ_ICU_IRSR);
 	temp |= LTQ_ICU_HWIRQ_TO_BITMASK(d->hwirq);
-	iowrite32be(temp, priv->base[vpe] + LTQ_ICU_ISR);
+	__raw_writel(temp, priv->base[vpe] + LTQ_ICU_ISR);
 	raw_spin_unlock_irqrestore(&priv->lock, flags);
 
 	return irq_chip_retrigger_hierarchy(d);
@@ -173,7 +173,7 @@ static void ltq_icu_irq_handler(struct irq_desc *desc)
 
 	chained_irq_enter(chip, desc);
 
-	iosr = ioread32be(priv->base[vpe] + LTQ_ICU_IOSR);
+	iosr = __raw_readl(priv->base[vpe] + LTQ_ICU_IOSR);
 	if (iosr) {
 		/*
 		 * silicon bug causes only the msb set to 1 to be valid, all
@@ -247,13 +247,13 @@ static int __init ltq_icu_of_init(struct device_node *node,
 			priv[im].im = im;
 
 			/* make sure all irqs are turned off by default */
-			iowrite32be(0, priv[im].base[vpe] + LTQ_ICU_IER);
+			__raw_writel(0, priv[im].base[vpe] + LTQ_ICU_IER);
 
 			/* clear all possibly pending interrupts */
-			iowrite32be(~0, priv[im].base[vpe] + LTQ_ICU_ISR);
+			__raw_writel(~0, priv[im].base[vpe] + LTQ_ICU_ISR);
 
 			/* clear resend */
-			iowrite32be(0, priv[im].base[vpe] + LTQ_ICU_IRSR);
+			__raw_writel(0, priv[im].base[vpe] + LTQ_ICU_IRSR);
 		}
 	}
 

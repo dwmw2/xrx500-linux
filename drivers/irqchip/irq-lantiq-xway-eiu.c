@@ -45,12 +45,12 @@ static void lantiq_xway_eiu_irq_set_masked(struct lantiq_xway_eiu_priv *priv,
 
 	raw_spin_lock_irqsave(&priv->lock, flags);
 
-	val = ioread32be(priv->base + LTQ_EIU_EXIN_INEN);
+	val = __raw_readl(priv->base + LTQ_EIU_EXIN_INEN);
 	if (masked)
 		val &= ~BIT(hwirq);
 	else
 		val |= BIT(hwirq);
-	iowrite32be(val, priv->base + LTQ_EIU_EXIN_INEN);
+	__raw_writel(val, priv->base + LTQ_EIU_EXIN_INEN);
 
 	raw_spin_unlock_irqrestore(&priv->lock, flags);
 }
@@ -59,7 +59,7 @@ static void lantiq_xway_eiu_irq_ack(struct irq_data *d)
 {
 	struct lantiq_xway_eiu_priv *priv = irq_data_get_irq_chip_data(d);
 
-	iowrite32be(BIT(d->hwirq), priv->base + LTQ_EIU_EXIN_INC);
+	__raw_writel(BIT(d->hwirq), priv->base + LTQ_EIU_EXIN_INC);
 	irq_chip_ack_parent(d);
 }
 
@@ -86,9 +86,9 @@ static int lantiq_xway_eiu_irq_retrigger(struct irq_data *d)
 	u32 val;
 
 	raw_spin_lock_irqsave(&priv->lock, flags);
-	val = ioread32be(priv->base + LTQ_EIU_EXIN_INIC);
+	val = __raw_readl(priv->base + LTQ_EIU_EXIN_INIC);
 	val |= BIT(d->hwirq);
-	iowrite32be(val, priv->base + LTQ_EIU_EXIN_INIC);
+	__raw_writel(val, priv->base + LTQ_EIU_EXIN_INIC);
 	raw_spin_unlock_irqrestore(&priv->lock, flags);
 
 	return irq_chip_retrigger_hierarchy(d);
@@ -143,10 +143,10 @@ static int lantiq_xway_eiu_irq_set_type(struct irq_data *d, unsigned int type)
 
 	raw_spin_lock_irqsave(&priv->lock, flags);
 
-	val = ioread32be(priv->base + LTQ_EIU_EXIN_C);
+	val = __raw_readl(priv->base + LTQ_EIU_EXIN_C);
 	val &= ~(LTQ_EIU_EXIN_C_MASK << LTQ_EIU_EXIN_C_SHIFT(d->hwirq));
 	val |= cfg << LTQ_EIU_EXIN_C_SHIFT(d->hwirq);
-	iowrite32be(val, priv->base + LTQ_EIU_EXIN_C);
+	__raw_writel(val, priv->base + LTQ_EIU_EXIN_C);
 
 	raw_spin_unlock_irqrestore(&priv->lock, flags);
 
@@ -255,10 +255,10 @@ static int lantiq_xway_eiu_probe(struct platform_device *pdev,
 	}
 
 	/* Clear all pending interrupts */
-	iowrite32be(BIT(priv->num_irqs) - 1, priv->base + LTQ_EIU_EXIN_INC);
+	__raw_writel(BIT(priv->num_irqs) - 1, priv->base + LTQ_EIU_EXIN_INC);
 
 	/* Disable all interrupts */
-	iowrite32be(0, priv->base + LTQ_EIU_EXIN_INEN);
+	__raw_writel(0, priv->base + LTQ_EIU_EXIN_INEN);
 
 	eiu_domain = irq_domain_create_hierarchy(parent_domain, 0,
 						 priv->num_irqs,
