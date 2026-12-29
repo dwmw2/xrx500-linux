@@ -146,8 +146,20 @@ static int __init vmb_read_fw_ipi(unsigned int cpu, unsigned int *hwirq)
 
 static void __init vmb_smp_setup(void)
 {
+	unsigned int cca = read_c0_config() & CONF_CM_CMASK;
+	unsigned int limit = VMB_MAX_CPUS;
 	unsigned int cpu, hwirq;
 	unsigned int ncpus = 1;
+
+	/*
+	 * The VPEs of one core share its caches and are coherent with
+	 * each other whatever the CCA. A second core is only coherent
+	 * when the kernel runs with a coherent CCA, which this boot
+	 * chain does not yet establish, so stop at the core boundary
+	 * rather than bring up CPUs the kernel cannot share memory with.
+	 */
+	if (cca != 4 && cca != 5)
+		limit = VMB_VPES_PER_CORE;
 
 	/*
 	 * CPU 0 is the VPE this code runs on. The mailbox ABI numbers slots
@@ -160,7 +172,7 @@ static void __init vmb_smp_setup(void)
 	__cpu_number_map[0] = 0;
 	__cpu_logical_map[0] = 0;
 
-	for (cpu = 1; cpu < min_t(unsigned int, VMB_MAX_CPUS, NR_CPUS); cpu++) {
+	for (cpu = 1; cpu < min_t(unsigned int, limit, NR_CPUS); cpu++) {
 		if (!vmb_cpu_parked(cpu)) {
 			pr_warn("CPU%u: no boot loader waiting (status 0x%08x)\n",
 				cpu, READ_ONCE(vmb_mailbox[cpu].fw.status));
