@@ -25,6 +25,7 @@
 #include <linux/irqchip.h>
 #include <linux/irqchip/irq-msi-lib.h>
 #include <linux/irqdomain.h>
+#include <linux/math.h>
 #include <linux/module.h>
 #include <linux/msi.h>
 #include <linux/mutex.h>
@@ -214,14 +215,27 @@ static int xrx500_msi_pic_middle_alloc(struct irq_domain *domain,
 	 * naturally aligned. The interrupts may be freed one at a
 	 * time, so an exact reservation is released correctly either
 	 * way.
+	 *
+	 * Allocate from the top of the table. The VRX320 DSL endpoint
+	 * emits stray writes to the first table entry's own register
+	 * (the doorbell window base plus the window size) while the
+	 * line is active, which destroys the entry's address match.
+	 * Leaving the lowest entries unused makes those writes land
+	 * on an unused entry. The search starts at the highest
+	 * naturally aligned position and steps by the allocation size,
+	 * so a multi-MSI block keeps the alignment its low-bit data
+	 * substitution needs.
 	 */
 	mutex_lock(&priv->lock);
-	pos = bitmap_find_next_zero_area(priv->used, priv->nr_lines, 0,
-					 nr_irqs, nr_irqs - 1);
-	if (pos < priv->nr_lines)
+	for (pos = rounddown(priv->nr_lines - nr_irqs, nr_irqs);
+	     pos >= 0; pos -= nr_irqs)
+		if (find_next_bit(priv->used, pos + nr_irqs, pos) >=
+		    pos + nr_irqs)
+			break;
+	if (pos >= 0)
 		bitmap_set(priv->used, pos, nr_irqs);
 	mutex_unlock(&priv->lock);
-	if (pos >= priv->nr_lines)
+	if (pos < 0)
 		return -ENOSPC;
 
 	for (i = 0; i < nr_irqs; i++) {
