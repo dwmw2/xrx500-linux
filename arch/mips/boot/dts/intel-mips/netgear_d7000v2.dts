@@ -75,6 +75,30 @@
 			reg = <0x24a00000 0x800000>;
 			no-map;
 		};
+
+		/*
+		 * Post-mortem debug space in the last MiB of RAM, which a
+		 * watchdog reset leaves intact. ramoops persists the
+		 * console; the scratch page is for breadcrumbs that name
+		 * the register access in flight when a CPU hangs.
+		 * mem-type = <1> asks for an uncached mapping: nothing
+		 * drains the default write-combine buffering on the
+		 * watchdog path, and the bytes that matter most are the
+		 * last ones written before the hang.
+		 */
+		ramoops@2df00000 {
+			compatible = "ramoops";
+			reg = <0x2df00000 0xe0000>;
+			console-size = <0x40000>;
+			record-size = <0x10000>;
+			pmsg-size = <0x10000>;
+			mem-type = <1>;
+		};
+
+		wdt_scratch: scratch@2dfe0000 {
+			reg = <0x2dfe0000 0x20000>;
+			no-map;
+		};
 	};
 
 	/*
