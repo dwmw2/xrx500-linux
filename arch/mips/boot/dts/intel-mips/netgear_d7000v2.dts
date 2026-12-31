@@ -277,6 +277,29 @@
 			default-state = "off";
 		};
 	};
+
+	/*
+	 * 5V switches for the two back-panel USB-A ports, GPIO-backed
+	 * fixed regulators consumed by the PHYs. The GPIO lines and
+	 * active-high polarity are from the vendor device tree.
+	 */
+	usb0_vbus: regulator-usb0-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "usb0_vbus";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gpio0 7 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	usb1_vbus: regulator-usb1-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "usb1_vbus";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
 };
 
 /*
@@ -628,5 +651,23 @@
 };
 
 &pcie2_msi {
+	status = "okay";
+};
+
+&usb0_phy {
+	status = "okay";
+	vbus-supply = <&usb0_vbus>;
+};
+
+&usb0 {
+	status = "okay";
+};
+
+&usb1_phy {
+	status = "okay";
+	vbus-supply = <&usb1_vbus>;
+};
+
+&usb1 {
 	status = "okay";
 };
