@@ -635,9 +635,42 @@
  * spread-spectrum reference clock per the vendor configuration.
  *
  * The first two root complexes carry the WAV500 radios (PERST# on
- * GPIO 18 and 17, inbound swap on), which have no driver in this tree;
- * they stay disabled until there is something to talk to.
+ * GPIO 18 and 17, inbound swap on). No driver in this tree binds to
+ * them, but they are enabled so the devices are visible; the links
+ * train at Gen2 x1 and the radios advertise ASPM L0s/L1.
  */
+&pcie_phy0 {
+	status = "okay";
+	intel,ssc-enable = <1>;
+};
+
+&pcie0 {
+	status = "okay";
+	intel,inbound-swap = <1>;
+	intel,outbound-swap = <0>;
+	reset-gpios = <&gpio0 18 GPIO_ACTIVE_LOW>;
+};
+
+&pcie0_msi {
+	status = "okay";
+};
+
+&pcie_phy1 {
+	status = "okay";
+	intel,ssc-enable = <1>;
+};
+
+&pcie1 {
+	status = "okay";
+	intel,inbound-swap = <1>;
+	intel,outbound-swap = <0>;
+	reset-gpios = <&gpio0 17 GPIO_ACTIVE_LOW>;
+};
+
+&pcie1_msi {
+	status = "okay";
+};
+
 &pcie_phy2 {
 	status = "okay";
 	intel,ssc-enable = <1>;
